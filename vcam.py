@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Points OBS at the decoder and starts its virtual camera, through obs-websocket.
+"""Points OBS at the decoder and starts its virtual camera, through obs-websocket. Closes OBS too.
 
 The camera can only start once macOS has it ready. OBS's own --startvirtualcam fires while OBS is
 still loading. If macOS hasn't confirmed the camera extension by then, it fails with an error
@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import os
+import signal
 import socket
 import struct
 import subprocess
@@ -20,6 +21,8 @@ OBS = Path.home() / "Library/Application Support/obs-studio"
 CONFIG = OBS / "plugin_config/obs-websocket/config.json"
 COLLECTION = "BifrostCam"
 SOURCE = "Phone camera"
+# Holds the process id of the OBS that BifrostCam opened.
+OPENED = OBS / "bifrostcam.pid"
 NOT_READY = 207
 MANUAL = "in OBS, choose BifrostCam under Scene Collection, then Start Virtual Camera."
 
@@ -213,13 +216,57 @@ def start(port):
     say("virtual camera on. Choose OBS Virtual Camera in your video app.")
 
 
+def obs_pid():
+    return subprocess.run(["/usr/bin/pgrep", "-x", "OBS"], capture_output=True, text=True).stdout.strip()
+
+
+def remember():
+    """Run right after opening OBS, so that `close` knows it's ours."""
+    deadline = time.monotonic() + 10
+    while not (pid := obs_pid()) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    OPENED.write_text(pid)
+
+
+def close():
+    """Closes the OBS that BifrostCam opened, unless it's being used for something else."""
+    try:
+        pid = OPENED.read_text()
+    except FileNotFoundError:
+        return
+    if not pid or pid != obs_pid():
+        OPENED.unlink()
+        return
+    obs = connect(timeout=3)
+    if obs is None or obs.request("GetSceneCollectionList")["currentSceneCollectionName"] != COLLECTION:
+        return
+    if any(obs.request(name)["outputActive"] for name in ("GetRecordStatus", "GetStreamStatus")):
+        say("OBS is recording or streaming, so it stays open.")
+        return
+    # With the camera still on, OBS asks for confirmation.
+    if obs.request("GetVirtualCamStatus")["outputActive"]:
+        obs.request("StopVirtualCam")
+        deadline = time.monotonic() + 5
+        while obs.request("GetVirtualCamStatus")["outputActive"] and time.monotonic() < deadline:
+            time.sleep(0.1)
+    os.kill(int(pid), signal.SIGTERM)
+    OPENED.unlink()
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["enable"]:
         enable()
+    elif sys.argv[1:] == ["remember"]:
+        remember()
+    elif sys.argv[1:] == ["close"]:
+        try:
+            close()
+        except (OSError, ValueError) as error:
+            say(f"couldn't close OBS: {error}")
     elif len(sys.argv) == 3 and sys.argv[1] == "start":
         try:
             start(sys.argv[2])
         except (OSError, ValueError) as error:
             say(f"couldn't reach OBS ({error}): {MANUAL}")
     else:
-        sys.exit("usage: vcam.py enable | start PORT")
+        sys.exit("usage: vcam.py enable | remember | start PORT | close")

@@ -139,6 +139,7 @@ open_obs() {
   if ! pgrep -xq OBS; then
     python3 "$ROOT/vcam.py" enable
     open -a OBS --args --profile BifrostCam --collection BifrostCam --minimize-to-tray
+    python3 "$ROOT/vcam.py" remember
   fi
   python3 "$ROOT/vcam.py" start "$OBS_PORT" &
   vcam=$!
@@ -157,6 +158,7 @@ disconnect() {
   [[ -z $decoder ]] || kill "$decoder" 2>/dev/null || true
   adb forward --remove "tcp:$PORT" 2>/dev/null || true
   adb shell am force-stop "$APP" 2>/dev/null || true
+  if $closing; then python3 "$ROOT/vcam.py" close; fi
 }
 
 command -v adb >/dev/null || die "adb not found, run: brew install --cask android-platform-tools"
@@ -184,6 +186,7 @@ fi
 obs=true
 vcam=
 decoder=
+closing=false
 fps=60
 extras=()
 while (($#)); do
@@ -221,7 +224,9 @@ while (($#)); do
 done
 
 trap 'echo; disconnect' EXIT
-trap 'exit 0' INT TERM
+# The menu bar app sends TERM to stop or restart the stream, and closes OBS itself when it quits.
+trap 'exit 0' TERM
+trap 'closing=true; exit 0' INT
 
 if [[ $(adb get-state 2>/dev/null) != device ]]; then
   echo "Waiting for a phone with USB debugging turned on and this computer allowed…"

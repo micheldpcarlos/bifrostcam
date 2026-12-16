@@ -41,11 +41,28 @@ final class Streamer {
         process?.terminate()
     }
 
-    /// Stops and calls back once the phone app has been closed.
-    func shutDown(then done: @escaping () -> Void) {
-        guard process != nil else { return done() }
-        onExit = done
+    /// Stops, closes OBS if BifrostCam opened it, and calls back once that's done.
+    func shutDown(then done: @escaping @MainActor @Sendable () -> Void) {
+        guard process != nil else { return closeOBS(then: done) }
+        onExit = { [weak self] in self?.closeOBS(then: done) }
         stop()
+    }
+
+    private func closeOBS(then done: @escaping @MainActor @Sendable () -> Void) {
+        let process = Self.script("vcam.py", ["close"])
+        process.terminationHandler = { _ in Task { @MainActor in done() } }
+        do { try process.run() } catch { done() }
+    }
+
+    private static func script(_ name: String, _ arguments: [String]) -> Process {
+        let process = Process()
+        process.executableURL = Bundle.main.url(forResource: name, withExtension: nil)
+        process.arguments = arguments
+        // Apps opened from Finder don't get the shell's PATH, where Homebrew puts adb.
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        process.environment = environment
+        return process
     }
 
     /// The phone only reads its settings when a stream starts. Waits for a slider to settle.
@@ -60,14 +77,7 @@ final class Streamer {
     }
 
     private func launch() {
-        let process = Process()
-        process.executableURL = Bundle.main.url(forResource: "bifrostcam", withExtension: nil)
-        process.arguments = settings.arguments
-        // Apps opened from Finder don't get the shell's PATH, where Homebrew puts adb.
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        process.environment = environment
-
+        let process = Self.script("bifrostcam", settings.arguments)
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe

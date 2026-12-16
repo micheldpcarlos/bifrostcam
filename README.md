@@ -42,7 +42,8 @@ app, for example because the phone wasn't allowed yet, run `./bifrostcam install
 1. Click the camera icon in the menu bar, then **Start Camera**. This opens OBS, which has to stay
    open while you use the camera.
 2. Choose **OBS Virtual Camera** in your video app.
-3. Choose **Stop Camera** when you're done.
+3. Choose **Stop Camera** when you're done. OBS stays open so the next start is quick. Quitting
+   BifrostCam closes it too, unless you opened OBS yourself or it's recording or streaming.
 
 **Settings…** has a preview and the controls for exposure, focus, resolution and so on. The picture
 pauses for a moment after each change.
@@ -105,7 +106,7 @@ time it opens OBS.
 |---|---|
 | `app/` | The Android app, in Kotlin: camera, H.264 encoder and MPEG-TS over a local socket |
 | `bifrostcam` | The script that connects the phone and opens OBS |
-| `vcam.py` | Sets up the video source in OBS and starts its virtual camera |
+| `vcam.py` | Sets up the video source in OBS, starts its virtual camera, and closes OBS at the end |
 | `mac/` | The menu bar app, in SwiftUI, which runs a copy of the two files above, and the decoder |
 
 OBS adds about half a second when it decodes the phone's video itself, so

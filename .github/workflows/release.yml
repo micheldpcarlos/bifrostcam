@@ -1,0 +1,40 @@
+name: Release
+
+# Publishes the phone app when main has a version that isn't released yet.
+# Run by hand, it also builds a version that is already out, to check the signing.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --silent 2>/dev/null; then
+            echo "$version is already released"
+          else
+            echo "publish=--publish" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.publish || github.event_name == 'workflow_dispatch'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          BIFROSTCAM_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          BIFROSTCAM_KEYSTORE: ${{ runner.temp }}/release.jks
+        run: |
+          export JAVA_HOME=$JAVA_HOME_17_X64
+          base64 -d <<< "$KEYSTORE_BASE64" > "$BIFROSTCAM_KEYSTORE"
+          ./release.sh ${{ steps.version.outputs.publish }}
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$signer" verify --print-certs app/build/outputs/apk/release/bifrostcam.apk

@@ -17,22 +17,29 @@ It carries video only, so use a separate microphone.
 
 - An Android phone, 8.1 or newer, with
   [USB debugging](https://developer.android.com/studio/debug/dev-options) turned on
-- A Mac with [OBS](https://obsproject.com) and adb:
-
-  ```sh
-  brew install --cask obs android-platform-tools
-  ```
+- A Mac with [Homebrew](https://brew.sh)
 
 Only tested so far on a Moto G6 Plus with Android 9. Reports from other phones are welcome.
 
-## Install the phone app
+## Set up the Mac
 
-This builds the app, so it needs a JDK (17 or newer) and the Android SDK, with `ANDROID_HOME`
-pointing to it. You can do it on any computer, once per phone.
+Do this on the Mac that will use the webcam:
 
 ```sh
+brew install --cask obs android-platform-tools
 git clone https://github.com/micheldpcarlos/bifrostcam.git
 cd bifrostcam
+```
+
+## Install the phone app
+
+Skip this if the phone already has BifrostCam. It's needed once per phone, and any computer
+will do.
+
+This builds the app, so it needs a JDK (17 or newer) and the Android SDK, with `ANDROID_HOME`
+pointing to it. From the project folder, with the phone plugged in:
+
+```sh
 ./bifrostcam install
 ```
 
@@ -40,14 +47,20 @@ If it seems stuck, look at the phone: it may be waiting for you to answer a prom
 
 ## Use it
 
-Plug in the phone, quit OBS if it is open, and run:
+Plug in the phone, quit OBS if it is open, and run this from the project folder:
 
 ```sh
 ./bifrostcam
 ```
 
-The first time, the phone asks you to allow the computer, and macOS asks you to allow the
-OBS virtual camera in System Settings. Then choose **OBS Virtual Camera** in your video app.
+The first time:
+
+1. The phone asks you to allow the computer. Tap **Allow**.
+2. OBS may show a window about macOS permissions. BifrostCam needs none of them, so continue.
+3. macOS asks you to allow the OBS virtual camera in System Settings. If it doesn't start
+   after that, press Ctrl-C, quit OBS and run the command again.
+
+Then choose **OBS Virtual Camera** in your video app.
 Press Ctrl-C to stop.
 
 | Option | Default | |

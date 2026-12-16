@@ -205,10 +205,11 @@ if [[ $(adb get-state 2>/dev/null) != device ]]; then
   echo "Waiting for a phone with USB debugging turned on and this computer allowed…"
 fi
 started=false
+connected=false
 while true; do
   if [[ $(adb get-state 2>/dev/null) == device ]]; then
     # adb drops the forward when the cable comes out, so a missing one means a new connection.
-    if ! $started || ! is_forwarded; then
+    if ! $connected || ! is_forwarded; then
       connect ${extras[@]+"${extras[@]}"}
       echo "Phone connected. Press Ctrl-C to stop."
       if $obs && ! $started; then
@@ -216,7 +217,13 @@ while true; do
         open_obs
       fi
       started=true
+      connected=true
     fi
+  elif $connected; then
+    echo "Phone disconnected. Waiting for it to come back…"
+    connected=false
   fi
-  sleep 2
+  # Waiting on a background sleep lets a signal stop the script at once.
+  sleep 2 &
+  wait $!
 done

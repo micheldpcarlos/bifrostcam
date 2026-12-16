@@ -36,8 +36,9 @@ cd bifrostcam
 Skip this if the phone already has BifrostCam. It's needed once per phone, and any computer
 will do.
 
-This builds the app, so it needs a JDK (17 or newer) and the Android SDK, with `ANDROID_HOME`
-pointing to it. From the project folder, with the phone plugged in:
+This builds the app, so it needs a JDK (17 or newer) and the Android SDK. Homebrew's `openjdk@17`
+and Android Studio's SDK are found by themselves; for others, set `JAVA_HOME` and `ANDROID_HOME`.
+From the project folder, with the phone plugged in:
 
 ```sh
 ./bifrostcam install
@@ -57,8 +58,9 @@ The first time:
 
 1. The phone asks you to allow the computer. Tap **Allow**.
 2. OBS may show a window about macOS permissions. BifrostCam needs none of them, so continue.
-3. macOS asks you to allow the OBS virtual camera in System Settings. If it doesn't start
-   after that, press Ctrl-C, quit OBS and run the command again.
+3. macOS asks you to allow the OBS virtual camera in System Settings. It starts by itself after
+   that. If your video app shows the OBS logo instead of the phone, click **Start Virtual
+   Camera** in OBS.
 
 Then choose **OBS Virtual Camera** in your video app.
 Press Ctrl-C to stop.
@@ -76,7 +78,11 @@ Press Ctrl-C to stop.
 The phone's screen dims after ten seconds to keep it cool. Tap it to brighten the preview. If
 the picture is upside down, turn the phone the other way up.
 
-BifrostCam adds its own profile and scene collection to OBS and doesn't change yours.
+BifrostCam adds its own profile and scene collection to OBS and doesn't change yours. It also
+turns on OBS's WebSocket server, which it uses to start the virtual camera. Other computers on
+your network can reach that server, but need the password OBS generates for it. You can turn it
+off in OBS under **Tools > WebSocket Server Settings**; BifrostCam turns it on again the next
+time it opens OBS.
 
 ## Without OBS
 

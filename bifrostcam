@@ -5,6 +5,7 @@ set -euo pipefail
 APP=io.github.micheldpcarlos.bifrostcam
 PORT=4777
 OBS_DIR="$HOME/Library/Application Support/obs-studio/basic"
+ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
   cat <<EOF
@@ -26,6 +27,39 @@ EOF
 die() { echo "bifrostcam: $*" >&2; exit 1; }
 
 is_number() { [[ $1 =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; }
+
+# Homebrew's JDKs aren't registered with macOS, so `java` can't find them.
+find_java() {
+  [[ -n ${JAVA_HOME:-} ]] && return
+  java -version >/dev/null 2>&1 && return
+  local home
+  for home in {/opt/homebrew,/usr/local}/opt/openjdk@{17,21}/libexec/openjdk.jdk/Contents/Home; do
+    if [[ -x $home/bin/java ]]; then
+      export JAVA_HOME=$home
+      return
+    fi
+  done
+  die "Java not found, run: brew install openjdk@17"
+}
+
+find_android_sdk() {
+  [[ -n ${ANDROID_HOME:-} || -e local.properties ]] && return
+  [[ -d $HOME/Library/Android/sdk ]] || die "Android SDK not found, set ANDROID_HOME to its folder"
+  export ANDROID_HOME=$HOME/Library/Android/sdk
+}
+
+install_app() {
+  local apk=app/build/outputs/apk/debug/app-debug.apk out
+  if out=$(adb install -r -g "$apk" 2>&1); then
+    echo "$out"
+  elif [[ $out == *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]]; then
+    echo "The phone has a copy built on another computer, replacing it."
+    adb uninstall "$APP"
+    adb install -g "$apk"
+  else
+    die "$out"
+  fi
+}
 
 write_obs_config() {
   mkdir -p "$OBS_DIR/scenes" "$OBS_DIR/profiles/BifrostCam"
@@ -94,11 +128,12 @@ EOF
 }
 
 open_obs() {
-  if pgrep -xq OBS; then
-    echo "OBS is already open: choose BifrostCam under Scene Collection, then Start Virtual Camera."
-    return
+  if ! pgrep -xq OBS; then
+    python3 "$ROOT/vcam.py" enable
+    open -a OBS --args --profile BifrostCam --collection BifrostCam --minimize-to-tray
   fi
-  open -a OBS --args --profile BifrostCam --collection BifrostCam --startvirtualcam --minimize-to-tray
+  python3 "$ROOT/vcam.py" start &
+  vcam=$!
 }
 
 connect() {
@@ -110,6 +145,7 @@ connect() {
 is_forwarded() { adb forward --list 2>/dev/null | grep -q "tcp:$PORT localabstract:bifrostcam"; }
 
 disconnect() {
+  [[ -z $vcam ]] || kill "$vcam" 2>/dev/null || true
   adb forward --remove "tcp:$PORT" 2>/dev/null || true
   adb shell am force-stop "$APP" 2>/dev/null || true
 }
@@ -117,12 +153,16 @@ disconnect() {
 command -v adb >/dev/null || die "adb not found, run: brew install --cask android-platform-tools"
 
 if [[ ${1:-} == install ]]; then
-  cd "$(dirname "$0")"
+  cd "$ROOT"
+  find_java
+  find_android_sdk
   ./gradlew --quiet assembleDebug
-  exec adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+  install_app
+  exit
 fi
 
 obs=true
+vcam=
 extras=()
 while (($#)); do
   option=$1

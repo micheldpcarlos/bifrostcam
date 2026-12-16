@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Starts the OBS virtual camera through obs-websocket, once macOS has it ready.
+
+OBS's own --startvirtualcam fires while OBS is still loading. If macOS hasn't confirmed the
+camera extension by then, it fails with an error window and is never tried again.
+"""
+import base64
+import hashlib
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+OBS = Path.home() / "Library/Application Support/obs-studio"
+CONFIG = OBS / "plugin_config/obs-websocket/config.json"
+COLLECTION = "BifrostCam"
+NOT_READY = 207
+MANUAL = "in OBS, choose BifrostCam under Scene Collection, then Start Virtual Camera."
+
+
+def say(message):
+    print(f"bifrostcam: {message}", flush=True)
+
+
+def read_config():
+    try:
+        return json.loads(CONFIG.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def enable():
+    """Only works while OBS is closed. OBS fills in the rest, including a random password."""
+    config = read_config()
+    if not config.get("server_enabled"):
+        config["server_enabled"] = True
+        CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        CONFIG.write_text(json.dumps(config, indent=2))
+
+
+def sha256(text):
+    return base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
+
+
+class ObsSocket:
+    def __init__(self, port, password):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+        self.reader = self.sock.makefile("rb")
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall(
+            f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n".encode()
+        )
+        if b" 101 " not in self.reader.readline():
+            raise ConnectionError("not a websocket server")
+        while self.reader.readline() not in (b"\r\n", b""):
+            pass
+
+        identify = {"rpcVersion": 1, "eventSubscriptions": 0}
+        auth = self.receive(0).get("authentication")
+        if auth:
+            identify["authentication"] = sha256(sha256(password + auth["salt"]) + auth["challenge"])
+        self.send(1, identify)
+        self.receive(2)
+
+    def read(self, size):
+        data = self.reader.read(size)
+        if len(data) < size:
+            raise ConnectionError("OBS closed the connection")
+        return data
+
+    def send_frame(self, opcode, payload):
+        size = len(payload)
+        length = bytes([0x80 | size]) if size < 126 else b"\xfe" + struct.pack(">H", size)
+        mask = os.urandom(4)
+        masked = bytes(byte ^ mask[i % 4] for i, byte in enumerate(payload))
+        self.sock.sendall(bytes([0x80 | opcode]) + length + mask + masked)
+
+    def send(self, op, data):
+        self.send_frame(1, json.dumps({"op": op, "d": data}).encode())
+
+    def receive(self, op):
+        while True:
+            opcode, size = self.read(2)
+            if size == 126:
+                size = struct.unpack(">H", self.read(2))[0]
+            elif size == 127:
+                size = struct.unpack(">Q", self.read(8))[0]
+            payload = self.read(size)
+            if opcode & 0x0F == 8:
+                raise ConnectionError(payload[2:].decode(errors="replace") or "OBS refused the connection")
+            if opcode & 0x0F == 9:
+                self.send_frame(10, payload)
+            elif opcode & 0x0F == 1:
+                message = json.loads(payload)
+                if message["op"] == op:
+                    return message["d"]
+
+    def request(self, name):
+        while True:
+            self.send(6, {"requestType": name, "requestId": name})
+            response = self.receive(7)
+            status = response["requestStatus"]
+            if status["result"]:
+                return response.get("responseData", {})
+            if status["code"] != NOT_READY:
+                raise ConnectionError(status.get("comment", f"{name} failed"))
+            time.sleep(1)
+
+
+def connect(timeout):
+    deadline = time.monotonic() + timeout
+    while True:
+        # OBS writes the password on its first launch, so read it again every time.
+        config = read_config()
+        if config.get("server_enabled") is False:
+            return None
+        try:
+            return ObsSocket(config.get("server_port", 4455), config.get("server_password", ""))
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(1)
+
+
+def wait_for_extension():
+    """Waits as long as macOS is waiting for the user's approval."""
+    log = max((OBS / "logs").glob("*.txt"))
+    deadline = time.monotonic() + 30
+    asked = False
+    while True:
+        text = log.read_text(errors="replace")
+        if "Camera Extension activated successfully" in text:
+            return True
+        if not asked and "Camera Extension user approval required" in text:
+            asked = True
+            say("allow the OBS virtual camera in System Settings; it starts by itself after that.")
+        if not asked and time.monotonic() > deadline:
+            return False
+        time.sleep(1)
+
+
+def wait_for_device():
+    """After the approval, the camera takes a few seconds more to exist for other programs."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        cameras = subprocess.run(
+            ["/usr/sbin/system_profiler", "SPCameraDataType"], capture_output=True, text=True
+        ).stdout
+        if "OBS Camera Extension" in cameras:
+            time.sleep(2)  # OBS can see it slightly later than we do.
+            return True
+        time.sleep(1)
+    return False
+
+
+def start():
+    obs = connect(timeout=60)
+    if obs is None or obs.request("GetSceneCollectionList")["currentSceneCollectionName"] != COLLECTION:
+        say(f"OBS was already open: {MANUAL}")
+        return
+    if not obs.request("GetVirtualCamStatus")["outputActive"]:
+        if not (wait_for_extension() and wait_for_device()):
+            say(f"macOS didn't report the virtual camera as ready: {MANUAL}")
+            return
+        # Ask only once: every failed start opens another error window in OBS.
+        obs.request("StartVirtualCam")
+        deadline = time.monotonic() + 10
+        while not obs.request("GetVirtualCamStatus")["outputActive"]:
+            if time.monotonic() > deadline:
+                say(f"the virtual camera didn't start: {MANUAL}")
+                return
+            time.sleep(0.5)
+    say("virtual camera on. Choose OBS Virtual Camera in your video app.")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["enable"]:
+        enable()
+    elif sys.argv[1:] == ["start"]:
+        try:
+            start()
+        except (OSError, ValueError) as error:
+            say(f"couldn't reach OBS ({error}): {MANUAL}")
+    else:
+        sys.exit("usage: vcam.py enable|start")

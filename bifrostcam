@@ -1,0 +1,182 @@
+#!/bin/bash
+# Uses an Android phone as a webcam: forwards its video over USB and opens it in OBS.
+set -euo pipefail
+
+APP=io.github.micheldpcarlos.bifrostcam
+PORT=4777
+OBS_DIR="$HOME/Library/Application Support/obs-studio/basic"
+
+usage() {
+  cat <<EOF
+Usage: bifrostcam [options]     stream until Ctrl-C
+       bifrostcam install       build the phone app and install it over USB
+
+  --camera back|front        which camera (default: back)
+  --size WIDTHxHEIGHT        default: 1920x1080
+  --fps N                    default: 30
+  --bitrate MBPS             default: 12
+  --ev N                     exposure compensation, e.g. -1 or 0.5 (default: 0)
+  --focus auto|METRES        lock focus at a distance, e.g. 0.6 (default: auto)
+  --no-obs                   only forward the stream, to tcp://127.0.0.1:$PORT
+
+With several devices attached, set ANDROID_SERIAL to pick one.
+EOF
+}
+
+die() { echo "bifrostcam: $*" >&2; exit 1; }
+
+is_number() { [[ $1 =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; }
+
+write_obs_config() {
+  mkdir -p "$OBS_DIR/scenes" "$OBS_DIR/profiles/BifrostCam"
+  if [[ ! -e $OBS_DIR/profiles/BifrostCam/basic.ini ]]; then
+    cat > "$OBS_DIR/profiles/BifrostCam/basic.ini" <<EOF
+[General]
+Name=BifrostCam
+
+[Video]
+BaseCX=1920
+BaseCY=1080
+OutputCX=1920
+OutputCY=1080
+FPSType=0
+FPSCommon=30
+EOF
+  fi
+  if [[ ! -e $OBS_DIR/scenes/BifrostCam.json ]]; then
+    cat > "$OBS_DIR/scenes/BifrostCam.json" <<EOF
+{
+  "name": "BifrostCam",
+  "current_scene": "Phone",
+  "current_program_scene": "Phone",
+  "scene_order": [{ "name": "Phone" }],
+  "sources": [
+    {
+      "id": "ffmpeg_source",
+      "name": "Phone camera",
+      "uuid": "6b1f0a52-6f0e-4b52-9d0c-0d6f2b1f4777",
+      "settings": {
+        "is_local_file": false,
+        "input": "tcp://127.0.0.1:$PORT",
+        "input_format": "mpegts",
+        "ffmpeg_options": "fflags=nobuffer probesize=500000 analyzeduration=500000",
+        "buffering_mb": 0,
+        "reconnect_delay_sec": 1,
+        "hw_decode": false,
+        "clear_on_media_end": true
+      }
+    },
+    {
+      "id": "scene",
+      "name": "Phone",
+      "settings": {
+        "id_counter": 1,
+        "items": [
+          {
+            "id": 1,
+            "name": "Phone camera",
+            "source_uuid": "6b1f0a52-6f0e-4b52-9d0c-0d6f2b1f4777",
+            "visible": true,
+            "pos": { "x": 0, "y": 0 },
+            "scale": { "x": 1, "y": 1 },
+            "align": 5,
+            "bounds_type": 2,
+            "bounds_align": 0,
+            "bounds": { "x": 1920, "y": 1080 }
+          }
+        ]
+      }
+    }
+  ]
+}
+EOF
+  fi
+}
+
+open_obs() {
+  if pgrep -xq OBS; then
+    echo "OBS is already open: choose BifrostCam under Scene Collection, then Start Virtual Camera."
+    return
+  fi
+  open -a OBS --args --profile BifrostCam --collection BifrostCam --startvirtualcam --minimize-to-tray
+}
+
+connect() {
+  adb shell pm path "$APP" >/dev/null 2>&1 || die "the phone app is missing, run: bifrostcam install"
+  adb forward "tcp:$PORT" localabstract:bifrostcam >/dev/null
+  adb shell am start -n "$APP/.MainActivity" "$@" >/dev/null
+}
+
+is_forwarded() { adb forward --list 2>/dev/null | grep -q "tcp:$PORT localabstract:bifrostcam"; }
+
+disconnect() {
+  adb forward --remove "tcp:$PORT" 2>/dev/null || true
+  adb shell am force-stop "$APP" 2>/dev/null || true
+}
+
+command -v adb >/dev/null || die "adb not found, run: brew install --cask android-platform-tools"
+
+if [[ ${1:-} == install ]]; then
+  cd "$(dirname "$0")"
+  ./gradlew --quiet assembleDebug
+  exec adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+fi
+
+obs=true
+extras=()
+while (($#)); do
+  option=$1
+  case $option in
+    -h | --help) usage; exit ;;
+    --no-obs) obs=false; shift; continue ;;
+  esac
+  (($# > 1)) || die "$option needs a value (see --help)"
+  value=$2
+  shift 2
+  case $option in
+    --camera)
+      [[ $value == back || $value == front ]] || die "--camera is back or front"
+      extras+=(--es camera "$value") ;;
+    --size)
+      [[ $value =~ ^([0-9]+)x([0-9]+)$ ]] || die "--size looks like 1920x1080"
+      extras+=(--ei width "${BASH_REMATCH[1]}" --ei height "${BASH_REMATCH[2]}") ;;
+    --fps)
+      [[ $value =~ ^[0-9]+$ ]] || die "--fps is a whole number"
+      extras+=(--ei fps "$value") ;;
+    --bitrate)
+      [[ $value =~ ^[1-9][0-9]*$ ]] || die "--bitrate is a whole number of Mbps"
+      extras+=(--ei bitrate "${value}000000") ;;
+    --ev)
+      is_number "$value" || die "--ev is a number"
+      extras+=(--ef ev "$value") ;;
+    --focus)
+      [[ $value == auto ]] && continue
+      is_number "$value" && dioptres=$(awk -v m="$value" 'BEGIN { if (m <= 0) exit 1; print 1 / m }') ||
+        die "--focus is auto or a distance in metres"
+      extras+=(--ef focus "$dioptres") ;;
+    *) die "unknown option $option (see --help)" ;;
+  esac
+done
+
+trap 'echo; disconnect' EXIT
+trap 'exit 0' INT TERM
+
+if [[ $(adb get-state 2>/dev/null) != device ]]; then
+  echo "Waiting for a phone with USB debugging turned on and this computer allowed…"
+fi
+started=false
+while true; do
+  if [[ $(adb get-state 2>/dev/null) == device ]]; then
+    # adb drops the forward when the cable comes out, so a missing one means a new connection.
+    if ! $started || ! is_forwarded; then
+      connect ${extras[@]+"${extras[@]}"}
+      echo "Phone connected. Press Ctrl-C to stop."
+      if $obs && ! $started; then
+        write_obs_config
+        open_obs
+      fi
+      started=true
+    fi
+  fi
+  sleep 2
+done

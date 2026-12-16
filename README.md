@@ -78,8 +78,8 @@ Press Ctrl-C to stop.
 | `--focus auto\|METRES` | `auto` | Lock focus at a distance, such as `0.6` |
 | `--no-obs` | | Only forward the stream |
 
-The phone's screen dims after ten seconds to keep it cool. Tap it to brighten the preview. If
-the picture is upside down, turn the phone the other way up.
+The phone shows the picture for ten seconds, then a dim black screen to keep it cool. Tap it to see
+the picture again. If it is upside down, turn the phone the other way up.
 
 BifrostCam adds its own profile and scene collection to OBS and doesn't change yours. It also
 turns on OBS's WebSocket server, which it uses to start the virtual camera. Other computers on

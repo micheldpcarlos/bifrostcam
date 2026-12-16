@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -17,7 +18,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var root: FrameLayout
     private lateinit var status: TextView
     private var server: StreamServer? = null
-    private val dim = Runnable { setBrightness(0.01f) }
+    private var awake = false
+    private var streaming = false
+    private val sleep = Runnable {
+        awake = false
+        update()
+    }
+
+    @Volatile
+    private var stream: CameraStream? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -26,8 +35,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
         status = TextView(this).apply {
             textSize = 16f
-            setTextColor(0xFFFFFFFF.toInt())
-            setShadowLayer(6f, 0f, 0f, 0xFF000000.toInt())
+            gravity = Gravity.CENTER
+            setTextColor(0xFF9E9E9E.toInt())
+            setBackgroundColor(0xFF000000.toInt())
             setPadding(32, 32, 32, 32)
         }
         root = FrameLayout(this).apply {
@@ -58,7 +68,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
-        root.removeCallbacks(dim)
+        root.removeCallbacks(sleep)
         super.onPause()
     }
 
@@ -79,7 +89,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (server != null || width != config.width || height != config.height) return
         server = StreamServer(
-            openStream = { CameraStream(this, config, holder.surface) },
+            openStream = { CameraStream(this, config, holder.surface).also { stream = it } },
             onStatus = { runOnUiThread { show(it) } },
         ).also { it.start() }
     }
@@ -89,22 +99,32 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         server = null
     }
 
-    private fun show(update: StreamServer.Status) {
-        status.text = when (update) {
+    private fun show(now: StreamServer.Status) {
+        streaming = now == StreamServer.Status.Streaming
+        if (!streaming) stream = null
+        update()
+        status.text = when (now) {
             StreamServer.Status.Waiting -> getString(R.string.waiting)
             StreamServer.Status.Streaming -> getString(R.string.streaming, config.width, config.height, config.fps)
-            is StreamServer.Status.Failed -> update.message
+            is StreamServer.Status.Failed -> now.message
         }
     }
 
-    /** Full brightness for a few seconds, then nearly off to keep the phone cool. */
+    /** Shows the preview for a few seconds, then a dim black screen to keep the phone cool. */
     private fun wake() {
-        setBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
-        root.removeCallbacks(dim)
-        root.postDelayed(dim, 10_000)
+        awake = true
+        update()
+        root.removeCallbacks(sleep)
+        root.postDelayed(sleep, 10_000)
     }
 
-    private fun setBrightness(value: Float) {
-        window.attributes = window.attributes.apply { screenBrightness = value }
+    private fun update() {
+        val preview = awake && streaming
+        // The status covers the preview. Hiding the preview itself would destroy its surface.
+        status.visibility = if (preview) View.INVISIBLE else View.VISIBLE
+        stream?.showPreview(preview)
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (awake) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else 0.05f
+        }
     }
 }

@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.micheldpcarlos.bifrostcam"
         minSdk = 27
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
     // Set by release.sh. Without them, only debug builds are signed.
     val keystore = System.getenv("BIFROSTCAM_KEYSTORE")

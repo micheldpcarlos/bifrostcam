@@ -2,6 +2,7 @@ package io.github.micheldpcarlos.bifrostcam
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -13,6 +14,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
 import android.util.Range
 import android.view.Surface
 import java.io.Closeable
@@ -21,7 +23,10 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
-/** The camera feeding a hardware H.264 encoder, from construction until [close]. */
+/**
+ * The camera feeding a hardware H.264 encoder, from construction until [close].
+ * Frames only go to [preview] too while [showPreview] asks for them.
+ */
 class CameraStream(context: Context, private val config: StreamConfig, private val preview: Surface) : Closeable {
     private val manager = context.getSystemService(CameraManager::class.java)
     private val thread = HandlerThread("camera").apply { start() }
@@ -29,6 +34,9 @@ class CameraStream(context: Context, private val config: StreamConfig, private v
     private val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     private var input: Surface? = null
     private var camera: CameraDevice? = null
+    private lateinit var session: CameraCaptureSession
+    private lateinit var streamOnly: CaptureRequest
+    private lateinit var withPreview: CaptureRequest
 
     @Volatile
     private var failure: String? = null
@@ -60,8 +68,21 @@ class CameraStream(context: Context, private val config: StreamConfig, private v
         encoder.start()
 
         val device = open(id)
-        val session = createSession(device, listOf(target, preview))
-        session.setRepeatingRequest(request(device, traits, target), null, handler)
+        session = createSession(device, listOf(target, preview))
+        streamOnly = request(device, traits, listOf(target))
+        withPreview = request(device, traits, listOf(target, preview))
+        session.setRepeatingRequest(streamOnly, null, handler)
+    }
+
+    /** Switches between requests of the same session, so the stream carries on. */
+    fun showPreview(show: Boolean) {
+        try {
+            session.setRepeatingRequest(if (show) withPreview else streamOnly, null, handler)
+        } catch (e: IllegalStateException) {
+            Log.d("BifrostCam", "The camera was already closed")
+        } catch (e: CameraAccessException) {
+            Log.w("BifrostCam", "Couldn't switch the preview", e)
+        }
     }
 
     private fun videoFormat() =
@@ -120,10 +141,9 @@ class CameraStream(context: Context, private val config: StreamConfig, private v
         return configured.get(5, TimeUnit.SECONDS)
     }
 
-    private fun request(device: CameraDevice, traits: CameraCharacteristics, target: Surface) =
+    private fun request(device: CameraDevice, traits: CameraCharacteristics, targets: List<Surface>) =
         device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-            addTarget(target)
-            addTarget(preview)
+            targets.forEach(::addTarget)
 
             // The narrowest range ending at the requested rate, so dim light can't drop the frame rate.
             val rates: Array<Range<Int>> = traits[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]!!

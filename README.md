@@ -6,7 +6,7 @@ In Norse mythology, Bifrost is the rainbow bridge between worlds. This one runs 
 phone's camera and a Mac: a small Android app encodes the video, `adb` carries it over the
 cable, and OBS presents it as a webcam.
 
-- 1080p at 30 fps, encoded by the phone's hardware
+- 1080p at up to 60 fps, encoded by the phone's hardware
 - No Wi-Fi, account, ads or watermark; the app has no internet permission
 - The camera only runs while the computer is reading from it
 - Reconnects when you unplug and replug the cable
@@ -79,7 +79,7 @@ not both at once.
 |---|---|---|
 | `--camera back\|front` | `back` | |
 | `--size WIDTHxHEIGHT` | `1920x1080` | If the phone can't do it, its screen lists the sizes it can |
-| `--fps N` | `30` | |
+| `--fps N` | `60` | The most to use. Lower keeps the phone cooler, but adds delay |
 | `--bitrate MBPS` | `12` | |
 | `--ev N` | `0` | Exposure compensation, such as `-1` or `0.5` |
 | `--focus auto\|METRES` | `auto` | Lock focus at a distance, such as `0.6` |
@@ -105,8 +105,11 @@ time it opens OBS.
 |---|---|
 | `app/` | The Android app, in Kotlin: camera, H.264 encoder and MPEG-TS over a local socket |
 | `bifrostcam` | The script that connects the phone and opens OBS |
-| `vcam.py` | Starts the OBS virtual camera |
-| `mac/` | The menu bar app, in SwiftUI. It runs a copy of the two files above |
+| `vcam.py` | Sets up the video source in OBS and starts its virtual camera |
+| `mac/` | The menu bar app, in SwiftUI, which runs a copy of the two files above, and the decoder |
+
+OBS adds about half a second when it decodes the phone's video itself, so
+`mac/Sources/Decoder` does that and serves the frames to OBS at `tcp://127.0.0.1:4778`.
 
 **Phone app:** building it needs a JDK (17 or newer) and the Android SDK. Homebrew's `openjdk@17` and
 Android Studio's SDK are found by themselves; for others, set `JAVA_HOME` and `ANDROID_HOME`.

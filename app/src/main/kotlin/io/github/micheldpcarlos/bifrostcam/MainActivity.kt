@@ -100,12 +100,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun show(now: StreamServer.Status) {
+        val fps = stream?.fps
         streaming = now == StreamServer.Status.Streaming
         if (!streaming) stream = null
         update()
         status.text = when (now) {
             StreamServer.Status.Waiting -> getString(R.string.waiting)
-            StreamServer.Status.Streaming -> getString(R.string.streaming, config.width, config.height, config.fps)
+            StreamServer.Status.Streaming -> getString(R.string.streaming, config.width, config.height, fps ?: config.fps)
             is StreamServer.Status.Failed -> now.message
         }
     }

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Starts the OBS virtual camera through obs-websocket, once macOS has it ready.
+"""Points OBS at the decoder and starts its virtual camera, through obs-websocket.
 
-OBS's own --startvirtualcam fires while OBS is still loading. If macOS hasn't confirmed the
-camera extension by then, it fails with an error window and is never tried again.
+The camera can only start once macOS has it ready. OBS's own --startvirtualcam fires while OBS is
+still loading. If macOS hasn't confirmed the camera extension by then, it fails with an error
+window and is never tried again.
 """
 import base64
 import hashlib
@@ -18,6 +19,7 @@ from pathlib import Path
 OBS = Path.home() / "Library/Application Support/obs-studio"
 CONFIG = OBS / "plugin_config/obs-websocket/config.json"
 COLLECTION = "BifrostCam"
+SOURCE = "Phone camera"
 NOT_READY = 207
 MANUAL = "in OBS, choose BifrostCam under Scene Collection, then Start Virtual Camera."
 
@@ -101,9 +103,9 @@ class ObsSocket:
                 if message["op"] == op:
                     return message["d"]
 
-    def request(self, name):
+    def request(self, name, **data):
         while True:
-            self.send(6, {"requestType": name, "requestId": name})
+            self.send(6, {"requestType": name, "requestId": name, "requestData": data})
             response = self.receive(7)
             status = response["requestStatus"]
             if status["result"]:
@@ -159,11 +161,43 @@ def wait_for_device():
     return False
 
 
-def start():
+def point_at_decoder(obs, port):
+    wanted = {
+        "is_local_file": False,
+        "input": f"tcp://127.0.0.1:{port}",
+        "input_format": "yuv4mpegpipe",
+        "ffmpeg_options": "fflags=nobuffer probesize=32 analyzeduration=0",
+        "buffering_mb": 0,
+        "reconnect_delay_sec": 1,
+        "hw_decode": False,
+        "clear_on_media_end": True,
+    }
+    current = obs.request("GetInputSettings", inputName=SOURCE)["inputSettings"]
+    # Setting them again would restart the picture.
+    if any(current.get(key) != value for key, value in wanted.items()):
+        obs.request("SetInputSettings", inputName=SOURCE, inputSettings=wanted)
+
+
+def use_60_fps(obs):
+    """For profiles made when the default was 30. OBS only allows it with the camera off."""
+    if obs.request("GetProfileList")["currentProfileName"] != COLLECTION:
+        return
+    video = obs.request("GetVideoSettings")
+    if video["fpsNumerator"] / video["fpsDenominator"] >= 60:
+        return
+    if obs.request("GetVirtualCamStatus")["outputActive"]:
+        obs.request("StopVirtualCam")
+        time.sleep(1)
+    obs.request("SetVideoSettings", fpsNumerator=60, fpsDenominator=1)
+
+
+def start(port):
     obs = connect(timeout=60)
     if obs is None or obs.request("GetSceneCollectionList")["currentSceneCollectionName"] != COLLECTION:
         say(f"OBS was already open: {MANUAL}")
         return
+    point_at_decoder(obs, port)
+    use_60_fps(obs)
     if not obs.request("GetVirtualCamStatus")["outputActive"]:
         if not (wait_for_extension() and wait_for_device()):
             say(f"macOS didn't report the virtual camera as ready: {MANUAL}")
@@ -182,10 +216,10 @@ def start():
 if __name__ == "__main__":
     if sys.argv[1:] == ["enable"]:
         enable()
-    elif sys.argv[1:] == ["start"]:
+    elif len(sys.argv) == 3 and sys.argv[1] == "start":
         try:
-            start()
+            start(sys.argv[2])
         except (OSError, ValueError) as error:
             say(f"couldn't reach OBS ({error}): {MANUAL}")
     else:
-        sys.exit("usage: vcam.py enable|start")
+        sys.exit("usage: vcam.py enable | start PORT")

@@ -7,7 +7,7 @@ swift build -c release
 app=build/BifrostCam.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp .build/release/BifrostCam "$app/Contents/MacOS/"
+cp .build/release/{BifrostCam,bifrostcam-decoder} "$app/Contents/MacOS/"
 cp Info.plist "$app/Contents/"
 cp ../bifrostcam ../vcam.py "$app/Contents/Resources/"
 codesign --force --sign - "$app"

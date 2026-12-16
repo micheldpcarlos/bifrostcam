@@ -4,6 +4,7 @@ set -euo pipefail
 
 APP=io.github.micheldpcarlos.bifrostcam
 PORT=4777
+OBS_PORT=4778
 APK_URL=https://github.com/micheldpcarlos/bifrostcam/releases/latest/download/bifrostcam.apk
 OBS_DIR="$HOME/Library/Application Support/obs-studio/basic"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -16,7 +17,7 @@ Usage: bifrostcam [options]         stream until Ctrl-C
 
   --camera back|front        which camera (default: back)
   --size WIDTHxHEIGHT        default: 1920x1080
-  --fps N                    default: 30
+  --fps N                    default: 60, or the most the phone can do
   --bitrate MBPS             default: 12
   --ev N                     exposure compensation, e.g. -1 or 0.5 (default: 0)
   --focus auto|METRES        lock focus at a distance, e.g. 0.6 (default: auto)
@@ -76,7 +77,7 @@ BaseCY=1080
 OutputCX=1920
 OutputCY=1080
 FPSType=0
-FPSCommon=30
+FPSCommon=60
 EOF
   fi
   if [[ ! -e $OBS_DIR/scenes/BifrostCam.json ]]; then
@@ -91,16 +92,7 @@ EOF
       "id": "ffmpeg_source",
       "name": "Phone camera",
       "uuid": "6b1f0a52-6f0e-4b52-9d0c-0d6f2b1f4777",
-      "settings": {
-        "is_local_file": false,
-        "input": "tcp://127.0.0.1:$PORT",
-        "input_format": "mpegts",
-        "ffmpeg_options": "fflags=nobuffer probesize=500000 analyzeduration=500000",
-        "buffering_mb": 0,
-        "reconnect_delay_sec": 1,
-        "hw_decode": false,
-        "clear_on_media_end": true
-      }
+      "settings": {}
     },
     {
       "id": "scene",
@@ -129,12 +121,26 @@ EOF
   fi
 }
 
+# OBS is slow to decode network video, so this does it and passes on plain frames.
+start_decoder() {
+  local program="$ROOT/../MacOS/bifrostcam-decoder"
+  if [[ -d $ROOT/mac ]]; then
+    program="$ROOT/mac/.build/release/bifrostcam-decoder"
+    swift build --quiet --package-path "$ROOT/mac" -c release --product bifrostcam-decoder ||
+      die "couldn't build the decoder, run: xcode-select --install"
+  fi
+  "$program" "$PORT" "$OBS_PORT" &
+  decoder=$!
+  sleep 0.3
+  kill -0 "$decoder" 2>/dev/null || exit 1
+}
+
 open_obs() {
   if ! pgrep -xq OBS; then
     python3 "$ROOT/vcam.py" enable
     open -a OBS --args --profile BifrostCam --collection BifrostCam --minimize-to-tray
   fi
-  python3 "$ROOT/vcam.py" start &
+  python3 "$ROOT/vcam.py" start "$OBS_PORT" &
   vcam=$!
 }
 
@@ -148,6 +154,7 @@ is_forwarded() { adb forward --list 2>/dev/null | grep -q "tcp:$PORT localabstra
 
 disconnect() {
   [[ -z $vcam ]] || kill "$vcam" 2>/dev/null || true
+  [[ -z $decoder ]] || kill "$decoder" 2>/dev/null || true
   adb forward --remove "tcp:$PORT" 2>/dev/null || true
   adb shell am force-stop "$APP" 2>/dev/null || true
 }
@@ -176,6 +183,8 @@ fi
 
 obs=true
 vcam=
+decoder=
+fps=60
 extras=()
 while (($#)); do
   option=$1
@@ -195,7 +204,7 @@ while (($#)); do
       extras+=(--ei width "${BASH_REMATCH[1]}" --ei height "${BASH_REMATCH[2]}") ;;
     --fps)
       [[ $value =~ ^[0-9]+$ ]] || die "--fps is a whole number"
-      extras+=(--ei fps "$value") ;;
+      fps=$value ;;
     --bitrate)
       [[ $value =~ ^[1-9][0-9]*$ ]] || die "--bitrate is a whole number of Mbps"
       extras+=(--ei bitrate "${value}000000") ;;
@@ -223,10 +232,11 @@ while true; do
   if [[ $(adb get-state 2>/dev/null) == device ]]; then
     # adb drops the forward when the cable comes out, so a missing one means a new connection.
     if ! $connected || ! is_forwarded; then
-      connect ${extras[@]+"${extras[@]}"}
+      connect --ei fps "$fps" ${extras[@]+"${extras[@]}"}
       echo "Phone connected. Press Ctrl-C to stop."
       if $obs && ! $started; then
         write_obs_config
+        start_decoder
         open_obs
       fi
       started=true

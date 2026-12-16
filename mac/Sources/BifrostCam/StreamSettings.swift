@@ -5,7 +5,7 @@ struct StreamSettings: Codable, Equatable {
 
     var camera = Camera.back
     var size = "1920x1080"
-    var fps = 30
+    var fps = 60
     var bitrate = 12.0
     var exposure = 0.0
     var autofocus = true

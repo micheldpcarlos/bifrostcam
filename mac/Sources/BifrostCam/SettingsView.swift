@@ -64,7 +64,7 @@ struct SettingsView: View {
                     Text("720p").tag("1280x720")
                 }
                 Picker("Frame rate", selection: $streamer.settings.fps) {
-                    ForEach([30, 24, 20, 15], id: \.self) { Text("\($0) fps").tag($0) }
+                    ForEach([60, 30, 24, 20, 15], id: \.self) { Text("\($0) fps").tag($0) }
                 }
                 slider("Bitrate", value: $streamer.settings.bitrate, in: 2...20, step: 1,
                        label: "\(Int(streamer.settings.bitrate)) Mbps")
@@ -73,11 +73,12 @@ struct SettingsView: View {
             } header: {
                 Text("Video")
             } footer: {
-                Text("The picture pauses for a moment after each change.")
+                Text("Lower frame rates keep the phone cooler, but add delay. The picture pauses for a moment after each change.")
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: 530)
+        .frame(width: 560, height: 550)
     }
 
     private func slider(

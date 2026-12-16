@@ -32,6 +32,8 @@ class CameraStream(context: Context, private val config: StreamConfig, private v
     private val thread = HandlerThread("camera").apply { start() }
     private val handler = Handler(thread.looper)
     private val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+    private lateinit var rate: Range<Int>
+    val fps get() = rate.upper
     private var input: Surface? = null
     private var camera: CameraDevice? = null
     private lateinit var session: CameraCaptureSession
@@ -57,11 +59,11 @@ class CameraStream(context: Context, private val config: StreamConfig, private v
         } ?: error("This phone has no such camera")
         val traits = manager.getCameraCharacteristics(id)
 
-        val sizes = traits[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
-            .getOutputSizes(MediaCodec::class.java)
-        check(sizes.any { it.width == config.width && it.height == config.height }) {
-            "Unsupported size. Try one of: " + sizes.joinToString()
-        }
+        val modes = traits[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!
+        val sizes = modes.getOutputSizes(MediaCodec::class.java)
+        val size = sizes.firstOrNull { it.width == config.width && it.height == config.height }
+            ?: error("Unsupported size. Try one of: " + sizes.joinToString())
+        rate = rate(traits, modes.getOutputMinFrameDuration(MediaCodec::class.java, size))
 
         encoder.configure(videoFormat(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val target = encoder.createInputSurface().also { input = it }
@@ -85,11 +87,24 @@ class CameraStream(context: Context, private val config: StreamConfig, private v
         }
     }
 
+    /**
+     * The fastest rate up to the requested one that the camera manages at this size. Of the ranges
+     * ending there it takes the narrowest, so dim light can't drop the frame rate.
+     */
+    private fun rate(traits: CameraCharacteristics, minFrameNanos: Long): Range<Int> {
+        val rates: Array<Range<Int>> = traits[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]!!
+        // Rounded, because 30 fps is often listed as 33333333 ns or slightly more.
+        val limit = if (minFrameNanos > 0) (1e9 / minFrameNanos).roundToInt() else Int.MAX_VALUE
+        return rates.filter { it.upper <= minOf(config.fps, limit) }
+            .maxWithOrNull(compareBy({ it.upper }, { it.lower }))
+            ?: error("Unsupported frame rate. Try one of: " + rates.map { it.upper }.distinct().joinToString())
+    }
+
     private fun videoFormat() =
         MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, config.width, config.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, config.bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, config.fps)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PRIORITY, 0)
             setInteger(MediaFormat.KEY_LATENCY, 1)
@@ -145,10 +160,6 @@ class CameraStream(context: Context, private val config: StreamConfig, private v
         device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
             targets.forEach(::addTarget)
 
-            // The narrowest range ending at the requested rate, so dim light can't drop the frame rate.
-            val rates: Array<Range<Int>> = traits[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]!!
-            val rate = rates.filter { it.upper == config.fps }.maxByOrNull { it.lower }
-                ?: error("Unsupported frame rate. Try one of: " + rates.map { it.upper }.distinct().joinToString())
             set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, rate)
 
             val step = traits[CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP]!!.toFloat()

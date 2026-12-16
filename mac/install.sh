@@ -50,5 +50,6 @@ open "$APP"
 echo "Installed. BifrostCam is the camera icon in the menu bar."
 
 if [[ $(adb get-state 2>/dev/null) == device ]] && ! adb shell pm path "$ID" >/dev/null 2>&1; then
-  echo "The connected phone doesn't have the app yet, run: ./bifrostcam install"
+  read -r -p "The connected phone doesn't have the app yet. Install it? [y/N] " answer || true
+  [[ ${answer:-} != [yY]* ]] || ../bifrostcam install
 fi

@@ -4,13 +4,15 @@ set -euo pipefail
 
 APP=io.github.micheldpcarlos.bifrostcam
 PORT=4777
+APK_URL=https://github.com/micheldpcarlos/bifrostcam/releases/latest/download/bifrostcam.apk
 OBS_DIR="$HOME/Library/Application Support/obs-studio/basic"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
   cat <<EOF
 Usage: bifrostcam [options]     stream until Ctrl-C
-       bifrostcam install       build the phone app and install it over USB
+       bifrostcam install       install the phone app over USB
+       bifrostcam install --build   the same, building it from source
 
   --camera back|front        which camera (default: back)
   --size WIDTHxHEIGHT        default: 1920x1080
@@ -49,11 +51,11 @@ find_android_sdk() {
 }
 
 install_app() {
-  local apk=app/build/outputs/apk/debug/app-debug.apk out
+  local apk=$1 out
   if out=$(adb install -r -g "$apk" 2>&1); then
     echo "$out"
   elif [[ $out == *INSTALL_FAILED_UPDATE_INCOMPATIBLE* ]]; then
-    echo "The phone has a copy built on another computer, replacing it."
+    echo "The phone has a copy signed with another key, replacing it."
     adb uninstall "$APP"
     adb install -g "$apk"
   else
@@ -153,11 +155,22 @@ disconnect() {
 command -v adb >/dev/null || die "adb not found, run: brew install --cask android-platform-tools"
 
 if [[ ${1:-} == install ]]; then
-  cd "$ROOT"
-  find_java
-  find_android_sdk
-  ./gradlew --quiet assembleDebug
-  install_app
+  case ${2:-} in
+    "")
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      echo "Downloading the phone app"
+      curl -fsSL -o "$tmp/bifrostcam.apk" "$APK_URL" || die "couldn't download $APK_URL"
+      install_app "$tmp/bifrostcam.apk" ;;
+    --build)
+      cd "$ROOT"
+      [[ -e gradlew ]] || die "--build needs the project folder"
+      find_java
+      find_android_sdk
+      ./gradlew --quiet assembleDebug
+      install_app app/build/outputs/apk/debug/app-debug.apk ;;
+    *) die "unknown option $2 (see --help)" ;;
+  esac
   exit
 fi
 

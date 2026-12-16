@@ -33,18 +33,21 @@ cd bifrostcam
 
 ## Install the phone app
 
-Skip this if the phone already has BifrostCam. It's needed once per phone, and any computer
-will do.
-
-This builds the app, so it needs a JDK (17 or newer) and the Android SDK. Homebrew's `openjdk@17`
-and Android Studio's SDK are found by themselves; for others, set `JAVA_HOME` and `ANDROID_HOME`.
-From the project folder, with the phone plugged in:
+Skip this if the phone already has BifrostCam. Plug in the phone and run this from the project
+folder:
 
 ```sh
 ./bifrostcam install
 ```
 
+This downloads the app from the
+[latest release](https://github.com/micheldpcarlos/bifrostcam/releases/latest) and installs it.
+
 If it seems stuck, look at the phone: it may be waiting for you to answer a prompt.
+
+To build it from source instead, run `./bifrostcam install --build`. That needs a JDK (17 or newer)
+and the Android SDK. Homebrew's `openjdk@17` and Android Studio's SDK are found by themselves; for
+others, set `JAVA_HOME` and `ANDROID_HOME`.
 
 ## Use it
 

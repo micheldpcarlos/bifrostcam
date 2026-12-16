@@ -14,6 +14,17 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    // Set by release.sh. Without them, only debug builds are signed.
+    val keystore = System.getenv("BIFROSTCAM_KEYSTORE")
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("BIFROSTCAM_KEYSTORE_PASSWORD")
+            keyAlias = "bifrostcam"
+            keyPassword = storePassword
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

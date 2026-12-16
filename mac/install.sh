@@ -38,11 +38,18 @@ fi
 echo "Building"
 ./build.sh
 
+echo "Removing the old version"
 if pgrep -xq BifrostCam; then
-  echo "Closing the running BifrostCam"
   osascript -e "tell application id \"$ID.mac\" to quit" >/dev/null
-  for _ in {1..20}; do pgrep -xq BifrostCam || break; sleep 0.5; done
+  for _ in {1..30}; do pgrep -xq BifrostCam || break; sleep 0.5; done
   ! pgrep -xq BifrostCam || die "BifrostCam is still open, quit it from its menu and start this again"
+fi
+# Copies started from a terminal, also from another folder, and anything they left behind.
+running='^/bin/bash ([^ ]*/)?bifrostcam( |$)|/bifrostcam-decoder [0-9]|/vcam\.py start'
+if pgrep -fq "$running"; then
+  pkill -TERM -f "$running" || true
+  for _ in {1..20}; do pgrep -fq "$running" || break; sleep 0.5; done
+  ! pgrep -fq "$running" || die "another bifrostcam is still running, stop it with Ctrl-C and start this again"
 fi
 rm -rf "$APP"
 cp -R build/BifrostCam.app "$APP"

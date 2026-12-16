@@ -35,19 +35,48 @@ struct SettingsView: View {
     }
 
     private var controls: some View {
-        Form {
-            Section {
+        VStack(spacing: 0) {
+            HStack {
                 Toggle("Camera on", isOn: Binding(
                     get: { streamer.isOn },
                     set: { $0 ? streamer.start() : streamer.stop() }
                 ))
+                .toggleStyle(.switch)
+                Spacer()
+                Button("Restore Defaults") {
+                    streamer.settings = StreamSettings()
+                    streamer.colours = ColourSettings()
+                }
+                .disabled(streamer.settings == StreamSettings() && streamer.colours == ColourSettings())
+            }
+            .padding([.horizontal, .top], 20)
+            .padding(.bottom, 12)
+            TabView {
+                picture.tabItem { Text("Picture") }
+                video.tabItem { Text("Video") }
+            }
+            .padding([.horizontal, .bottom], 12)
+        }
+        .frame(width: 560, height: 520)
+    }
+
+    private var picture: some View {
+        Form {
+            Section {
+                slider("Saturation", value: $streamer.colours.saturation)
+                slider("Contrast", value: $streamer.colours.contrast)
+                slider("Brightness", value: $streamer.colours.brightness)
+            } header: {
+                Text("Colour")
+            } footer: {
+                Text("These change the picture at once.")
+            }
+            Section {
                 Picker("Phone camera", selection: $streamer.settings.camera) {
                     Text("Back").tag(StreamSettings.Camera.back)
                     Text("Front").tag(StreamSettings.Camera.front)
                 }
                 .pickerStyle(.segmented)
-            }
-            Section("Picture") {
                 slider("Exposure", value: $streamer.settings.exposure, in: -2...2, step: 0.25,
                        label: String(format: "%+.2f", streamer.settings.exposure))
                 if streamer.settings.camera == .back {
@@ -57,7 +86,17 @@ struct SettingsView: View {
                                label: String(format: "%.1f m", streamer.settings.focusMetres))
                     }
                 }
+            } header: {
+                Text("Camera")
+            } footer: {
+                Text("The picture pauses for a moment after each change.")
             }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var video: some View {
+        Form {
             Section {
                 Picker("Resolution", selection: $streamer.settings.size) {
                     Text("1080p").tag("1920x1080")
@@ -68,17 +107,17 @@ struct SettingsView: View {
                 }
                 slider("Bitrate", value: $streamer.settings.bitrate, in: 2...20, step: 1,
                        label: "\(Int(streamer.settings.bitrate)) Mbps")
-                Button("Restore Defaults") { streamer.settings = StreamSettings() }
-                    .disabled(streamer.settings == StreamSettings())
-            } header: {
-                Text("Video")
             } footer: {
                 Text("Lower frame rates keep the phone cooler, but add delay. The picture pauses for a moment after each change.")
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: 550)
+    }
+
+    private func slider(_ title: String, value: Binding<Double>) -> some View {
+        slider(title, value: value, in: -100...100, step: 5,
+               label: value.wrappedValue == 0 ? "0" : String(format: "%+.0f", value.wrappedValue))
     }
 
     private func slider(
@@ -94,7 +133,7 @@ struct SettingsView: View {
                 .accessibilityLabel(title)
                 Text(label).monospacedDigit().frame(width: 64, alignment: .trailing)
             }
-            .frame(width: 300)
+            .frame(width: 280)
         }
     }
 }

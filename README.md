@@ -45,8 +45,10 @@ app, for example because the phone wasn't allowed yet, run `./bifrostcam install
 3. Choose **Stop Camera** when you're done. OBS stays open so the next start is quick. Quitting
    BifrostCam closes it too, unless you opened OBS yourself or it's recording or streaming.
 
-**Settings…** has a preview and the controls for exposure, focus, resolution and so on. The picture
-pauses for a moment after each change.
+**Settings…** has a preview and the controls. Saturation, contrast and brightness are adjusted by
+OBS on the Mac, so they change at once and add no delay. Changing anything on the phone, such as
+exposure, focus, resolution or the camera, pauses the picture for a moment. You can also switch
+between the back and front camera from the menu; on many phones the front one is limited to 30 fps.
 
 The first time, macOS asks you to allow the OBS virtual camera in System Settings. It starts by
 itself after that. macOS also asks for camera access for the preview. OBS may show a window about

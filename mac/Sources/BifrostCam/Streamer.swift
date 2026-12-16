@@ -20,7 +20,17 @@ final class Streamer {
         }
     }
 
+    var colours = ColourSettings.load() {
+        didSet {
+            guard colours != oldValue else { return }
+            colours.save()
+            applyColours()
+        }
+    }
+
     @ObservationIgnored private var process: Process?
+    @ObservationIgnored private var colourProcess: Process?
+    @ObservationIgnored private var coloursChanged = false
     @ObservationIgnored private var pendingRestart: Task<Void, Never>?
     @ObservationIgnored private var onExit: (() -> Void)?
     @ObservationIgnored private var cameraIsOn = false
@@ -52,6 +62,27 @@ final class Streamer {
         let process = Self.script("vcam.py", ["close"])
         process.terminationHandler = { _ in Task { @MainActor in done() } }
         do { try process.run() } catch { done() }
+    }
+
+    /// One at a time: while a slider moves, the latest position goes out when the last one is done.
+    private func applyColours() {
+        guard cameraIsOn else { return }
+        guard colourProcess == nil else {
+            coloursChanged = true
+            return
+        }
+        coloursChanged = false
+        let process = Self.script("vcam.py", ["colour"] + colours.arguments)
+        process.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                self?.colourProcess = nil
+                if self?.coloursChanged == true { self?.applyColours() }
+            }
+        }
+        do {
+            try process.run()
+            colourProcess = process
+        } catch {}
     }
 
     private static func script(_ name: String, _ arguments: [String]) -> Process {
@@ -117,6 +148,7 @@ final class Streamer {
         } else if line.hasPrefix("bifrostcam: virtual camera on") {
             cameraIsOn = true
             status = .live
+            applyColours()
         } else if line.hasPrefix("bifrostcam: ") {
             let message = line.dropFirst("bifrostcam: ".count)
             status = .attention(message.prefix(1).uppercased() + message.dropFirst())

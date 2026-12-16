@@ -25,6 +25,10 @@ private struct Menu: View {
         Button(streamer.isOn ? "Stop Camera" : "Start Camera") {
             streamer.isOn ? streamer.stop() : streamer.start()
         }
+        Picker("Phone Camera", selection: Bindable(streamer).settings.camera) {
+            Text("Back").tag(StreamSettings.Camera.back)
+            Text("Front").tag(StreamSettings.Camera.front)
+        }
         Divider()
         Button("Settings…") {
             // Without a Dock icon, macOS may leave the window behind other apps.

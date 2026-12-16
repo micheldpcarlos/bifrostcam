@@ -21,6 +21,7 @@ OBS = Path.home() / "Library/Application Support/obs-studio"
 CONFIG = OBS / "plugin_config/obs-websocket/config.json"
 COLLECTION = "BifrostCam"
 SOURCE = "Phone camera"
+FILTER = "BifrostCam colour"
 # Holds the process id of the OBS that BifrostCam opened.
 OPENED = OBS / "bifrostcam.pid"
 NOT_READY = 207
@@ -181,6 +182,21 @@ def point_at_decoder(obs, port):
         obs.request("SetInputSettings", inputName=SOURCE, inputSettings=wanted)
 
 
+def colour(saturation, contrast, brightness):
+    """Each from -100 to 100. Does nothing if OBS isn't open with BifrostCam's scenes."""
+    obs = connect(timeout=0)
+    if obs is None or obs.request("GetSceneCollectionList")["currentSceneCollectionName"] != COLLECTION:
+        return
+    filters = obs.request("GetSourceFilterList", sourceName=SOURCE)["filters"]
+    target = {"sourceName": SOURCE, "filterName": FILTER}
+    if FILTER not in [each["filterName"] for each in filters]:
+        obs.request("CreateSourceFilter", filterKind="color_filter_v2", **target)
+    # Gamma rather than OBS's own brightness, which washes out black and white.
+    settings = {"saturation": saturation / 100, "contrast": contrast / 100, "gamma": brightness / 100}
+    obs.request("SetSourceFilterSettings", filterSettings=settings, **target)
+    obs.request("SetSourceFilterEnabled", filterEnabled=any(settings.values()), **target)
+
+
 def use_60_fps(obs):
     """For profiles made when the default was 30. OBS only allows it with the camera off."""
     if obs.request("GetProfileList")["currentProfileName"] != COLLECTION:
@@ -258,6 +274,11 @@ if __name__ == "__main__":
         enable()
     elif sys.argv[1:] == ["remember"]:
         remember()
+    elif len(sys.argv) == 5 and sys.argv[1] == "colour":
+        try:
+            colour(*map(float, sys.argv[2:]))
+        except (OSError, ValueError) as error:
+            say(f"couldn't change the colours: {error}")
     elif sys.argv[1:] == ["close"]:
         try:
             close()
@@ -269,4 +290,4 @@ if __name__ == "__main__":
         except (OSError, ValueError) as error:
             say(f"couldn't reach OBS ({error}): {MANUAL}")
     else:
-        sys.exit("usage: vcam.py enable | remember | start PORT | close")
+        sys.exit("usage: vcam.py enable | remember | start PORT | close | colour SATURATION CONTRAST BRIGHTNESS")

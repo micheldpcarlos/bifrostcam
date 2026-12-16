@@ -10,8 +10,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
   cat <<EOF
-Usage: bifrostcam [options]     stream until Ctrl-C
-       bifrostcam install       install the phone app over USB
+Usage: bifrostcam [options]         stream until Ctrl-C
+       bifrostcam install           install the phone app over USB
        bifrostcam install --build   the same, building it from source
 
   --camera back|front        which camera (default: back)
